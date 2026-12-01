@@ -1,0 +1,26 @@
+{
+  "name": "birthday-surprise",
+  "version": "1.0.0",
+  "description": "A 3D birthday surprise website with an admin studio for content, memories and themes.",
+  "private": true,
+  "type": "module",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node --watch server.js"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/vssemwal2004/anubhav-gf-birthday.git"
+  },
+  "license": "ISC",
+  "dependencies": {
+    "canvas-confetti": "^1.9.4",
+    "express": "^5.3.0",
+    "multer": "^2.5.0",
+    "three": "^0.187.0"
+  }
+}

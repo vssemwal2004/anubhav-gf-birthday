@@ -1,0 +1,168 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>A Surprise For You</title>
+  <meta name="description" content="Someone made something special for you." />
+  <meta name="theme-color" content="#14070f" />
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='%23ff5c8a' d='M12 21s-7.5-4.6-10-9.4C.3 8.3 2.3 4 6.2 4c2.2 0 3.6 1.2 4.6 2.6L12 8.2l1.2-1.6C14.2 5.2 15.6 4 17.8 4c3.9 0 5.9 4.3 4.2 7.6C19.5 16.4 12 21 12 21z'/%3E%3C/svg%3E" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@0,500;0,700;0,900;1,500&family=Outfit:wght@300;400;500;600&family=Great+Vibes&family=Dancing+Script:wght@600&family=Parisienne&family=Pinyon+Script&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/css/main.css" />
+  <script type="importmap">
+    { "imports": { "three": "/vendor/three/build/three.module.js", "three/addons/": "/vendor/three/examples/jsm/" } }
+  </script>
+</head>
+<body class="is-intro">
+  <canvas id="scene" aria-hidden="true"></canvas>
+  <canvas id="fx" aria-hidden="true"></canvas>
+  <div class="vignette" aria-hidden="true"></div>
+  <div class="grain" aria-hidden="true"></div>
+
+  <!-- Loader -->
+  <div id="loader" class="loader" role="status">
+    <div class="loader-orbit"><span></span><span></span><span></span></div>
+    <p>Wrapping your surprise…</p>
+  </div>
+
+  <!-- Intro / gift -->
+  <section id="intro" class="intro" aria-live="polite">
+    <div class="intro-top">
+      <p class="eyebrow">For <span data-bind="herName"></span></p>
+      <h1 class="intro-title" id="introLine"></h1>
+    </div>
+
+    <div id="countdown" class="countdown" hidden>
+      <p class="countdown-label">Your surprise unlocks in</p>
+      <div class="countdown-grid">
+        <div><strong data-cd="d">00</strong><span>days</span></div>
+        <div><strong data-cd="h">00</strong><span>hours</span></div>
+        <div><strong data-cd="m">00</strong><span>minutes</span></div>
+        <div><strong data-cd="s">00</strong><span>seconds</span></div>
+      </div>
+    </div>
+
+    <div class="intro-bottom">
+      <button id="openGift" class="cta" type="button">
+        <span class="cta-glow" aria-hidden="true"></span>
+        <span class="cta-label">Open your gift</span>
+      </button>
+      <p id="introHint" class="hint">or tap the box itself</p>
+    </div>
+  </section>
+
+  <!-- Experience -->
+  <main id="experience" class="experience" hidden>
+    <section class="hero" id="hero">
+      <figure class="hero-photo" id="heroPhoto" hidden>
+        <span class="hero-photo-ring" aria-hidden="true"></span>
+        <img alt="" />
+      </figure>
+      <p class="eyebrow reveal-up">Today the whole world celebrates</p>
+      <h1 class="headline" id="headline" aria-label="Happy Birthday"></h1>
+      <h2 class="her-name script" id="herName"></h2>
+      <p class="subtitle reveal-up" id="subtitle"></p>
+      <div class="age-badge reveal-up" id="ageBadge" hidden>
+        <span>turning</span><strong></strong>
+      </div>
+      <div class="scroll-cue" aria-hidden="true"><span></span></div>
+    </section>
+
+    <section class="section" id="letter" data-section="letter">
+      <header class="section-head">
+        <span class="kicker"></span>
+        <h2 id="letterTitle"></h2>
+      </header>
+      <article class="letter-card tilt">
+        <div class="letter-seal" aria-hidden="true"></div>
+        <div class="letter-body" id="letterBody"></div>
+        <p class="letter-sign"><span>with all my love,</span><strong class="script" data-bind="fromName"></strong></p>
+        <button class="letter-skip" id="letterSkip" type="button">Show the whole letter</button>
+      </article>
+    </section>
+
+    <section class="section" id="memories" data-section="memories">
+      <header class="section-head">
+        <span class="kicker"></span>
+        <h2 id="memoriesTitle"></h2>
+      </header>
+      <ol class="timeline" id="timeline"></ol>
+    </section>
+
+    <section class="section" id="gallery" data-section="gallery">
+      <header class="section-head">
+        <span class="kicker"></span>
+        <h2 id="galleryTitle"></h2>
+      </header>
+      <div class="ring-stage" id="ringStage">
+        <div class="ring" id="ring"></div>
+      </div>
+      <p class="hint center">Drag to spin · tap a photo to open it</p>
+    </section>
+
+    <section class="section" id="reasons" data-section="reasons">
+      <header class="section-head">
+        <span class="kicker"></span>
+        <h2 id="reasonsTitle"></h2>
+      </header>
+      <div class="reasons-grid" id="reasonsGrid"></div>
+    </section>
+
+    <section class="section" id="wishes" data-section="wishes">
+      <header class="section-head">
+        <span class="kicker"></span>
+        <h2 id="wishesTitle"></h2>
+        <p class="section-sub">Every balloon carries a message. Pop them all.</p>
+      </header>
+      <div class="balloon-field" id="balloonField"></div>
+      <p class="pop-counter" id="popCounter"></p>
+      <div class="wish-cards" id="wishCards"></div>
+    </section>
+
+    <section class="section" id="cake" data-section="cake">
+      <header class="section-head">
+        <span class="kicker"></span>
+        <h2 id="cakeTitle"></h2>
+        <p class="section-sub">Close your eyes, make a wish, then blow out the candles.</p>
+      </header>
+      <div class="cake-stage">
+        <div class="cake" id="cakeEl">
+          <div class="candles" id="candles"></div>
+          <div class="tier tier-top"><span class="drip"></span></div>
+          <div class="tier tier-mid"><span class="drip"></span></div>
+          <div class="tier tier-base"><span class="drip"></span></div>
+          <div class="plate"></div>
+        </div>
+      </div>
+      <div class="cake-actions">
+        <button class="cta" id="blowBtn" type="button"><span class="cta-glow" aria-hidden="true"></span><span class="cta-label">Blow the candles</span></button>
+        <button class="ghost-btn" id="micBtn" type="button">Or really blow — use the microphone</button>
+      </div>
+    </section>
+
+    <footer class="finale" id="finale">
+      <p class="finale-line" id="closingLine"></p>
+      <p class="finale-from script" data-bind="fromName"></p>
+      <button class="ghost-btn" id="replayBtn" type="button">Replay the surprise</button>
+    </footer>
+  </main>
+
+  <!-- Lightbox -->
+  <div class="lightbox" id="lightbox" hidden>
+    <button class="lightbox-close" type="button" aria-label="Close">Close</button>
+    <figure><img alt="" /><figcaption></figcaption></figure>
+  </div>
+
+  <!-- Sound toggle -->
+  <button class="sound-toggle" id="soundToggle" type="button" aria-pressed="true" hidden>
+    <span class="eq" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
+    <span class="sound-label">Sound on</span>
+  </button>
+  <audio id="bgm" loop preload="none"></audio>
+
+  <script src="/vendor/confetti/confetti.browser.js" defer></script>
+  <script type="module" src="/js/main.js"></script>
+</body>
+</html>
