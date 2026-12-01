@@ -12,9 +12,10 @@ import { fileURLToPath } from 'node:url';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const PORT = Number(process.env.PORT) || 3000;
-const DATA_DIR = path.join(ROOT, 'data');
+// Both can point at a persistent volume when deployed.
+const DATA_DIR = path.resolve(process.env.DATA_DIR || path.join(ROOT, 'data'));
 const DB_FILE = path.join(DATA_DIR, 'db.json');
-const UPLOAD_DIR = path.join(ROOT, 'uploads');
+const UPLOAD_DIR = path.resolve(process.env.UPLOAD_DIR || path.join(ROOT, 'uploads'));
 const TOKEN_TTL_MS = 12 * 60 * 60 * 1000;
 const ORPHAN_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 
@@ -31,6 +32,10 @@ const UPLOAD_URL_RE = /^\/uploads\/[\w.-]+$/;
 const HTTPS_URL_RE = /^https:\/\/[^\s"'<>]+$/;
 
 const SCRIPT_FONTS = ['Great Vibes', 'Dancing Script', 'Parisienne', 'Pinyon Script'];
+
+// Sound effects the surprise page can play (must match EFFECTS in public/js/sfx.js).
+const SOUND_EFFECTS = ['boom', 'whistle', 'cannon', 'pop', 'chime', 'whoosh'];
+const EFFECT_SCHEMA = { on: ['bool'], volume: ['int', [0, 100]], file: ['url'] };
 
 const SETTINGS_SCHEMA = {
   herName: ['str', 60],
@@ -52,6 +57,14 @@ const SETTINGS_SCHEMA = {
   cakeTitle: ['str', 100],
   closingLine: ['str', 300],
   music: ['url'],
+  sounds: ['obj', {
+    enabled: ['bool'],
+    volume: ['int', [0, 100]],
+    musicOn: ['bool'],
+    musicVolume: ['int', [0, 100]],
+    showToggle: ['bool'],
+    effects: ['obj', Object.fromEntries(SOUND_EFFECTS.map((k) => [k, ['obj', EFFECT_SCHEMA]]))],
+  }],
   scriptFont: ['enum', SCRIPT_FONTS],
   theme: ['obj', {
     preset: ['str', 30],
@@ -165,6 +178,14 @@ function defaultData() {
       cakeTitle: 'Make a wish',
       closingLine: 'However many candles there are, I hope I get to be there for every single one.',
       music: '',
+      sounds: {
+        enabled: true,
+        volume: 80,
+        musicOn: true,
+        musicVolume: 70,
+        showToggle: true,
+        effects: Object.fromEntries(SOUND_EFFECTS.map((k) => [k, { on: true, volume: k === 'whistle' ? 60 : 100, file: '' }])),
+      },
       scriptFont: 'Great Vibes',
       theme: {
         preset: 'rose',
@@ -329,15 +350,15 @@ const upload = multer({
   },
 });
 
+// Every /uploads/... URL found anywhere inside a value (deeply).
+function collectUploads(v, out = []) {
+  if (typeof v === 'string' && UPLOAD_URL_RE.test(v)) out.push(v);
+  else if (v && typeof v === 'object') Object.values(v).forEach((x) => collectUploads(x, out));
+  return out;
+}
+
 function referencedUploads() {
-  const refs = new Set();
-  const visit = (v) => {
-    if (typeof v === 'string' && UPLOAD_URL_RE.test(v)) refs.add(v);
-    else if (v && typeof v === 'object') Object.values(v).forEach(visit);
-  };
-  visit(db.settings);
-  Object.keys(COLLECTIONS).forEach((c) => visit(db[c]));
-  return refs;
+  return new Set(collectUploads([db.settings, ...Object.keys(COLLECTIONS).map((c) => db[c])]));
 }
 
 async function removeIfOrphan(...urls) {
@@ -428,7 +449,8 @@ app.put('/api/settings', requireAuth, async (req, res) => {
   const before = db.settings;
   db.settings = clean(SETTINGS_SCHEMA, req.body, db.settings);
   await persist();
-  await removeIfOrphan(before.heroImage, before.music);
+  // Hero photo, song or custom sound clips that were replaced or removed.
+  await removeIfOrphan(...collectUploads(before));
   res.json({ settings: db.settings });
 });
 

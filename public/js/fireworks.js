@@ -4,7 +4,7 @@
 const rand = (a, b) => a + Math.random() * (b - a);
 const PATTERNS = ['peony', 'ring', 'willow', 'heart', 'peony', 'crackle'];
 
-export function createFireworks(canvas, { getColors, onBoom } = {}) {
+export function createFireworks(canvas, { getColors, onBoom, onLaunch } = {}) {
   const ctx = canvas.getContext('2d');
   let w = 0, h = 0, dpr = 1;
   const rockets = [];
@@ -35,6 +35,7 @@ export function createFireworks(canvas, { getColors, onBoom } = {}) {
       x, y: h + 10, vx: rand(-0.6, 0.6), vy: -Math.sqrt(2 * 0.12 * (h - targetY)) * rand(0.95, 1.05),
       targetY, color: palette()[Math.floor(rand(0, 4))], pattern: pattern || PATTERNS[Math.floor(rand(0, PATTERNS.length))], trail: [],
     });
+    onLaunch?.();
     start();
   }
 

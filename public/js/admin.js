@@ -1,4 +1,5 @@
 import { PRESETS, THEME_KEYS } from './themes.js';
+import { sfx, EFFECTS } from './sfx.js';
 
 const TOKEN_KEY = 'bday_admin_token';
 const MAX_UPLOAD = 25 * 1024 * 1024;
@@ -66,7 +67,7 @@ const VIEWS = [
   { id: 'reasons', label: 'Reasons', desc: 'Flip cards — each one hides a reason you adore her.' },
   { id: 'wishes', label: 'Birthday buddies', desc: 'Messages from friends and family, hidden inside balloons she pops.' },
   { group: 'Design', id: 'theme', label: 'Theme studio', desc: 'Pick a template, then fine-tune every color.' },
-  { id: 'music', label: 'Music', desc: 'The soundtrack that starts when she opens the gift.' },
+  { id: 'music', label: 'Sound & music', desc: 'The song, plus every boom, pop and chime — switch each on or off, set volumes, or upload your own.' },
   { group: 'Account', id: 'security', label: 'Security', desc: 'Keep the surprise a surprise.' },
 ];
 
@@ -300,6 +301,7 @@ function fillForm(form) {
   form.classList.remove('is-dirty');
   $$('[data-counter-for]', form).forEach(updateCounter);
   if (form.id === 'themeForm') syncThemeUi();
+  if (form.id === 'soundForm') syncSoundUi();
 }
 
 function collectForm(form) {
@@ -307,7 +309,7 @@ function collectForm(form) {
   for (const input of $$('[name]', form)) {
     let v;
     if (input.type === 'checkbox') v = input.checked;
-    else if (input.type === 'number') v = input.value === '' ? null : Number(input.value);
+    else if (input.type === 'number' || input.type === 'range') v = input.value === '' ? null : Number(input.value);
     else v = input.value;
     setPath(out, input.name, v);
   }
@@ -809,6 +811,110 @@ async function saveMusic(url) {
   state.data.settings = settings;
   renderMusic();
   renderOverview();
+  syncSoundUi();
+}
+
+/* ---------- sound effects ---------- */
+
+const soundForm = $('#soundForm');
+const fileName = (url) => decodeURIComponent(url.split('/').pop() || '');
+
+function buildSoundControls() {
+  const rows = $('#effectRows');
+  for (const [key, fx] of Object.entries(EFFECTS)) {
+    const base = `sounds.effects.${key}`;
+    const file = el('input', { type: 'hidden', name: `${base}.file` });
+    const picker = el('input', { type: 'file', accept: 'audio/*', hidden: true });
+    const uploadBtn = el('button', { class: 'btn btn-ghost btn-sm', type: 'button', html: `${icon('upload')}<span>Custom</span>`, onclick: () => picker.click() });
+    const resetBtn = el('button', { class: 'btn btn-text btn-sm', type: 'button', 'data-reset': '' }, 'Use built-in');
+
+    picker.addEventListener('change', async () => {
+      if (!picker.files.length) return;
+      uploadBtn.classList.add('busy');
+      try {
+        const [f] = await uploadFiles(picker.files, 'audio');
+        file.value = f.url;
+        soundForm.classList.add('is-dirty');
+        syncSoundUi();
+        toast(`Custom ${fx.label.toLowerCase()} sound ready. Test it, then Save.`);
+      } catch (err) {
+        toast(err.message, 'error');
+      } finally {
+        uploadBtn.classList.remove('busy');
+        picker.value = '';
+      }
+    });
+    resetBtn.addEventListener('click', () => {
+      file.value = '';
+      soundForm.classList.add('is-dirty');
+      syncSoundUi();
+    });
+
+    rows.append(el('div', { class: 'fx-row', 'data-fx': key },
+      el('label', { class: 'toggle', title: `Turn ${fx.label.toLowerCase()} on or off` },
+        el('input', { type: 'checkbox', name: `${base}.on`, 'aria-label': `${fx.label} on` }),
+        el('span', { class: 'switch-track' }, el('span', { class: 'switch-thumb' })),
+      ),
+      el('div', { class: 'fx-info' },
+        el('strong', {}, fx.label),
+        el('span', { class: 'tiny muted' }, fx.hint),
+        el('span', { class: 'fx-source' }, el('span', {})),
+      ),
+      el('div', { class: 'fx-volume' },
+        el('input', { type: 'range', min: '0', max: '100', step: '5', name: `${base}.volume`, 'aria-label': `${fx.label} volume` }),
+        el('output', { class: 'range-value' }),
+      ),
+      el('div', { class: 'fx-actions' },
+        el('button', { class: 'btn btn-ghost btn-sm', type: 'button', onclick: () => testSound(key) }, 'Test'),
+        uploadBtn,
+        resetBtn,
+        picker,
+        file,
+      ),
+    ));
+  }
+  soundForm.addEventListener('input', syncSoundUi);
+  $('#previewShow').addEventListener('click', previewShow);
+}
+
+// Reflect the form's current (possibly unsaved) values in the UI.
+function syncSoundUi() {
+  if (!state.data) return;
+  for (const range of $$('input[type=range]', soundForm)) {
+    range.parentElement.querySelector('output').textContent = `${range.value}%`;
+  }
+  const masterOn = soundForm['sounds.enabled'].checked;
+  $('#effectRows').classList.toggle('dimmed', !masterOn);
+  for (const row of $$('.fx-row', soundForm)) {
+    const key = row.dataset.fx;
+    const url = soundForm[`sounds.effects.${key}.file`].value;
+    const source = $('.fx-source', row);
+    source.classList.toggle('custom', Boolean(url));
+    source.firstChild.textContent = url ? `Custom clip · ${fileName(url)}` : 'Built-in sound';
+    $('[data-reset]', row).hidden = !url;
+    row.classList.toggle('off', !soundForm[`sounds.effects.${key}.on`].checked);
+  }
+  $('#musicOnHint').textContent = state.data.settings.music
+    ? 'Pause the song without deleting it.'
+    : 'No song uploaded yet. Add one above first.';
+}
+
+// Tests use the form's current values, so you hear changes before saving.
+function testSound(key) {
+  sfx.configure(collectForm(soundForm).sounds);
+  sfx.play(key, { force: true });
+}
+
+function previewShow() {
+  const sounds = collectForm(soundForm).sounds;
+  sfx.configure(sounds);
+  if (!sounds.enabled) {
+    toast('Sound effects are switched off, so she will hear no effects.', 'error');
+    return;
+  }
+  sfx.unlock();
+  const sequence = [['whoosh', 0], ['chime', 700], ['cannon', 1300], ['cannon', 1650], ['whistle', 2100], ['boom', 3000], ['whistle', 3300], ['boom', 4200], ['pop', 5000]];
+  for (const [name, at] of sequence) setTimeout(() => sfx.play(name), at);
 }
 
 /* ---------- password ---------- */
@@ -838,6 +944,7 @@ $('#passwordForm').addEventListener('submit', async (e) => {
 
 buildNav();
 buildThemeControls();
+buildSoundControls();
 if (state.token) {
   enterApp().catch(() => showLogin());
 } else {

@@ -48,9 +48,11 @@ async function boot() {
   $$('[data-bind="herName"]').forEach((n) => { n.textContent = s.herName; });
   $('#introLine').textContent = s.introLine;
 
+  sfx.configure(s.sounds);
   fireworks = createFireworks($('#fx'), {
     getColors: () => [s.theme.primary, s.theme.accent, s.theme.secondary],
-    onBoom: () => sfx.boom(),
+    onBoom: () => sfx.play('boom'),
+    onLaunch: () => sfx.play('whistle'),
   });
 
   await initScene(s.theme);
@@ -143,14 +145,17 @@ function setupGift() {
 
 async function reveal() {
   const s = data.settings;
-  sfx.whoosh();
+  sfx.unlock(); // inside the click, so browsers allow audio
+  sfx.play('whoosh');
   startMusic();
   if (scene) await scene.openGift();
-  sfx.chime();
+  sfx.play('chime');
 
   // The big moment.
+  sfx.play('cannon');
   confetti({ particleCount: 160, spread: 100, startVelocity: 55, origin: { y: 0.6 } });
   setTimeout(() => {
+    sfx.play('cannon');
     confetti({ particleCount: 90, angle: 60, spread: 70, origin: { x: 0, y: 0.75 } });
     confetti({ particleCount: 90, angle: 120, spread: 70, origin: { x: 1, y: 0.75 } });
   }, 350);
@@ -164,7 +169,7 @@ async function reveal() {
   $('#experience').hidden = false;
   // Next frame so CSS transitions run from the hidden state.
   requestAnimationFrame(() => requestAnimationFrame(() => $('#experience').classList.add('revealed')));
-  $('#soundToggle').hidden = false;
+  $('#soundToggle').hidden = !soundToggleAllowed;
 
   // A heart-shaped firework right as her name appears.
   setTimeout(() => fireworks.launch(window.innerWidth / 2, 'heart'), 1300);
@@ -428,13 +433,13 @@ function renderWishes() {
     b.addEventListener('click', () => {
       const r = body.getBoundingClientRect();
       b.classList.add('popped');
-      sfx.pop();
+      sfx.play('pop');
       confetti({ particleCount: 60, spread: 360, startVelocity: 24, ticks: 90, colors: [color, '#ffffff', data.settings.theme.accent], origin: { x: (r.left + r.width / 2) / innerWidth, y: (r.top + r.height / 2) / innerHeight } });
       cards.append(wishCard(w, color));
       popped += 1;
       updateCounter();
       if (popped === total) {
-        setTimeout(() => { fireworks.show(2500, 3); scene?.releaseBalloons(12); }, 400);
+        setTimeout(() => { sfx.play('cannon'); fireworks.show(2500, 3); scene?.releaseBalloons(12); }, 400);
       }
     });
     field.append(b);
@@ -483,7 +488,7 @@ async function blowOut() {
   cakeDone = true;
   stopMic();
   $('#blowBtn').disabled = true;
-  sfx.whoosh();
+  sfx.play('whoosh');
   for (const c of $$('.candle')) {
     c.classList.add('out');
     const smoke = el('span', 'smoke');
@@ -543,7 +548,8 @@ function stopMic() {
 }
 
 function finale() {
-  sfx.chime();
+  sfx.play('chime');
+  sfx.play('cannon');
   fireworks.show(reducedMotion ? 1500 : 8000, 4);
   scene?.releaseBalloons(reducedMotion ? 10 : 40);
   const end = Date.now() + 2500;
@@ -595,29 +601,38 @@ function setupScrollLink() {
   }, { passive: true });
 }
 
-/* ---------- sound ---------- */
+/* ---------- sound (all controlled from the admin studio) ---------- */
+let soundToggleAllowed = false;
+
 function setupSound(s) {
+  const snd = s.sounds || {};
   const audio = $('#bgm');
-  if (s.music) audio.src = s.music;
+  const musicOn = Boolean(s.music) && snd.musicOn !== false;
+  if (musicOn) audio.src = s.music;
+  const anyEffect = snd.enabled !== false && Object.values(snd.effects || {}).some((e) => e.on !== false && e.volume !== 0);
+  // Only offer the on/off button if the admin allows it and something can actually play.
+  soundToggleAllowed = snd.showToggle !== false && (musicOn || anyEffect);
+
   $('#soundToggle').addEventListener('click', () => {
     const on = $('#soundToggle').getAttribute('aria-pressed') !== 'true';
     $('#soundToggle').setAttribute('aria-pressed', String(on));
     $('.sound-label').textContent = on ? 'Sound on' : 'Sound off';
     sfx.setMuted(!on);
-    if (s.music) on ? audio.play().catch(() => {}) : audio.pause();
+    if (musicOn) on ? audio.play().catch(() => {}) : audio.pause();
   });
 }
 
 function startMusic() {
   const audio = $('#bgm');
-  if (!audio.src) return;
+  if (!audio.getAttribute('src')) return;
+  const target = (data.settings.sounds?.musicVolume ?? 70) / 100;
   audio.volume = 0;
   audio.play().then(() => {
-    // Gentle fade-in.
+    // Gentle fade-in up to the volume chosen in the admin studio.
     const t0 = performance.now();
     const fade = (t) => {
-      audio.volume = Math.min(0.7, ((t - t0) / 3000) * 0.7);
-      if (audio.volume < 0.7) requestAnimationFrame(fade);
+      audio.volume = Math.min(target, ((t - t0) / 3000) * target);
+      if (audio.volume < target) requestAnimationFrame(fade);
     };
     requestAnimationFrame(fade);
   }).catch(() => {});

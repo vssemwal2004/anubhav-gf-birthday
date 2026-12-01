@@ -217,15 +217,64 @@
         </div>
       </section>
 
-      <!-- Music -->
+      <!-- Sound & music -->
       <section class="view" data-view="music">
         <div class="card form-card">
           <div class="form-section">
             <h3>Background song</h3>
-            <p class="muted">Starts softly the moment she opens the gift. MP3, M4A, OGG, WAV or AAC, up to 25 MB.</p>
+            <p class="muted">Starts softly the moment she opens the gift. MP3, M4A, OGG, WAV or AAC, up to 25 MB. Uploading or removing a song saves instantly.</p>
             <div class="music-box" id="musicBox"></div>
           </div>
         </div>
+
+        <form class="card form-card" data-settings-form id="soundForm">
+          <div class="form-section">
+            <div class="section-title-row">
+              <h3>Master controls</h3>
+              <button class="btn btn-ghost btn-sm" type="button" id="previewShow">Play the reveal sequence</button>
+            </div>
+            <label class="switch">
+              <input type="checkbox" name="sounds.enabled" />
+              <span class="switch-track"><span class="switch-thumb"></span></span>
+              <span><strong>Sound effects</strong><small class="muted">Firework booms, pops, chimes and the rest. Turn off to keep only the song (or total silence).</small></span>
+            </label>
+            <div class="slider-field">
+              <span>Effects volume</span>
+              <input type="range" min="0" max="100" step="5" name="sounds.volume" />
+              <output class="range-value"></output>
+            </div>
+            <label class="switch">
+              <input type="checkbox" name="sounds.showToggle" />
+              <span class="switch-track"><span class="switch-thumb"></span></span>
+              <span><strong>Show the sound button to her</strong><small class="muted">A small “Sound on / off” button in the corner of the surprise page.</small></span>
+            </label>
+          </div>
+
+          <div class="form-section">
+            <h3>Song playback</h3>
+            <label class="switch">
+              <input type="checkbox" name="sounds.musicOn" />
+              <span class="switch-track"><span class="switch-thumb"></span></span>
+              <span><strong>Play the song</strong><small class="muted" id="musicOnHint">Pause the song without deleting it.</small></span>
+            </label>
+            <div class="slider-field">
+              <span>Song volume</span>
+              <input type="range" min="0" max="100" step="5" name="sounds.musicVolume" />
+              <output class="range-value"></output>
+            </div>
+          </div>
+
+          <div class="form-section">
+            <h3>Effects</h3>
+            <p class="tiny muted">Switch each sound on or off, set its loudness, and hit Test to hear it. Upload your own clip (for example a real firecracker boom) to replace the built-in sound. Short clips under 3 seconds work best.</p>
+            <div class="fx-list" id="effectRows"></div>
+          </div>
+
+          <div class="form-foot">
+            <span class="dirty-note">Unsaved changes</span>
+            <button class="btn btn-primary" type="submit">Save sound settings</button>
+          </div>
+        </form>
       </section>
 
       <!-- Security -->
