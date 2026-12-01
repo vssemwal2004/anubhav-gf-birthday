@@ -48,6 +48,7 @@ const SETTINGS_SCHEMA = {
   headline: ['str', 80],
   subtitle: ['str', 240],
   heroImage: ['url'],
+  heroShape: ['enum', ['circle', 'square']],
   letterTitle: ['str', 100],
   letter: ['str', 6000],
   memoriesTitle: ['str', 100],
@@ -168,6 +169,7 @@ function defaultData() {
       headline: 'Happy Birthday',
       subtitle: 'To the girl who makes every ordinary day feel like a celebration.',
       heroImage: '',
+      heroShape: 'circle',
       letterTitle: 'A letter, just for you',
       letter:
         'Happy birthday, my love.\n\nI wanted to make something that could hold even a small part of how much you mean to me — so here it is, built line by line, memory by memory.\n\nThank you for your laugh, your patience, your terrible jokes and your beautiful heart. Every year with you is my favourite year so far.\n\nHere is to you — today, and every day after.',

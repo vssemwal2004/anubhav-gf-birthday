@@ -25,6 +25,37 @@ Everything she hears is set in **Admin → Sound & music**:
 - **Six effects:** firework booms, rocket whistle, confetti cannon, balloon pops, magic chime and whoosh. Each has its own on/off switch, volume and **Test** button, and you can upload your own clip to replace the built-in synthesized sound.
 - **Play the reveal sequence** previews the opening moment with your current, unsaved settings.
 
+## Photo cropping (every upload)
+
+Every photo upload opens a cropper first. It works like Instagram or WhatsApp: the frame stays fixed while you drag the photo and zoom it with the slider, mouse wheel or a pinch. The photo always fills the frame, and only the final crop is uploaded. Each upload offers the shapes that fit where the photo appears; the first is the default:
+
+| Upload | Shapes | Saved size |
+| --- | --- | --- |
+| Her hero photo | **Circle**, Square (the site frames her photo the same way) | 512×512 |
+| Birthday buddy photo | **Circle** | 512×512 |
+| Memory photo | **Landscape 16:10**, Square, Portrait 4:5, Original | 1600 px long edge |
+| Gallery photo | **Portrait 3:4**, Square, Landscape 4:3, Original | 1600 px long edge |
+
+- **Several gallery photos at once:** they're cropped one after another ("Crop photo 2 of 5"). The last shape you picked is remembered, **Skip photo** leaves one out, and **Cancel** stops the batch.
+- **Adjust:** re-crops a photo that's already uploaded.
+- **GIFs:** uploaded without cropping, so the animation is kept.
+- **Pasted https:// image links:** used as-is.
+
+The cropper is a reusable module, [public/js/image-cropper.js](public/js/image-cropper.js), built on Cropper.js v1:
+
+```js
+import { openImageCropper, FRAMES, CROP_SKIPPED } from './image-cropper.js';
+
+const result = await openImageCropper(file, {
+  frames: [FRAMES.circle, FRAMES.square], // or your own { id, label, aspectRatio, shape: 'round' | 'rect' }
+  frame: 'circle',                        // initially selected
+  outputSize: 512,                        // long edge in px
+  onSave: async (croppedFile, { frame }) => uploadAndReturnUrl(croppedFile), // throw → error shown, modal stays open
+}); // → onSave's result, null if cancelled, or CROP_SKIPPED (with allowSkip: true)
+```
+
+To change the shapes of an upload, edit the `CROP` presets at the top of `admin.js`.
+
 ## How it works
 
 | Part | Tech |

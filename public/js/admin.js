@@ -1,9 +1,17 @@
 import { PRESETS, THEME_KEYS } from './themes.js';
 import { sfx, EFFECTS } from './sfx.js';
-import { openImageCropper, validateImageFile, CROPPABLE_TYPES } from './image-cropper.js';
+import { openImageCropper, validateImageFile, CROPPABLE_TYPES, CROP_SKIPPED, FRAMES } from './image-cropper.js';
 
-// Profile-style photos (round on the site) go through the cropper first.
-const PROFILE_CROP = { aspectRatio: 1, shape: 'round', outputWidth: 512, title: 'Adjust profile photo' };
+// Every photo upload goes through the cropper. Each place offers the shapes
+// that match how the photo appears on the site; the first one is the default.
+const CROP = {
+  hero: { title: 'Adjust her photo', outputSize: 512, frames: [FRAMES.circle, FRAMES.square] },
+  avatar: { title: 'Adjust profile photo', outputSize: 512, frames: [FRAMES.circle] },
+  memory: { title: 'Crop memory photo', outputSize: 1600, frames: [FRAMES.landscape, FRAMES.square, FRAMES.portrait, FRAMES.original] },
+  gallery: { title: 'Crop photo', outputSize: 1600, frames: [FRAMES.portrait34, FRAMES.square, FRAMES.landscape43, FRAMES.original] },
+};
+// GIFs skip the cropper: re-drawing them on a canvas would destroy the animation.
+const PASS_THROUGH = ['image/gif'];
 
 const TOKEN_KEY = 'bday_admin_token';
 const MAX_UPLOAD = 25 * 1024 * 1024;
@@ -84,7 +92,7 @@ const COLLS = {
       { key: 'title', label: 'Title', type: 'text', max: 100, required: true, placeholder: 'Our first coffee date' },
       { key: 'date', label: 'When', type: 'text', max: 40, placeholder: '14 Feb 2024 · or · The beginning' },
       { key: 'description', label: 'The story', type: 'textarea', max: 1200, rows: 5, placeholder: 'What happened, what you felt, what you remember…' },
-      { key: 'image', label: 'Photo', type: 'image' },
+      { key: 'image', label: 'Photo', type: 'image', crop: CROP.memory },
     ],
     card: (it) => ({ image: it.image, title: it.title, meta: it.date, text: it.description, mono: it.title }),
   },
@@ -94,7 +102,7 @@ const COLLS = {
     emptyTitle: 'The carousel is empty',
     emptyText: 'Drop several photos here at once, or use “Upload photos”. You can add captions afterwards.',
     fields: [
-      { key: 'image', label: 'Photo', type: 'image', required: true },
+      { key: 'image', label: 'Photo', type: 'image', required: true, crop: CROP.gallery },
       { key: 'caption', label: 'Caption', type: 'text', max: 160, placeholder: 'Goa, sunset, that ridiculous hat' },
     ],
     card: (it) => ({ image: it.image, title: it.caption || 'No caption', text: '' }),
@@ -118,7 +126,7 @@ const COLLS = {
       { key: 'name', label: 'From', type: 'text', max: 60, required: true, placeholder: 'Priya' },
       { key: 'relation', label: 'Relation', type: 'text', max: 60, placeholder: 'Best friend · Mom · College gang' },
       { key: 'message', label: 'Message', type: 'textarea', max: 1500, rows: 5, required: true },
-      { key: 'image', label: 'Their photo (optional)', type: 'image', crop: PROFILE_CROP },
+      { key: 'image', label: 'Their photo (optional)', type: 'image', crop: CROP.avatar },
       { key: 'color', label: 'Balloon color', type: 'color' },
     ],
     card: (it) => ({ image: it.image, title: it.name, meta: it.relation, text: it.message, mono: it.name, color: it.color }),
@@ -298,8 +306,15 @@ function fillForm(form) {
     const key = holder.dataset.imageField;
     holder.replaceChildren(imageUploader({
       value: s[key] || '',
-      crop: holder.dataset.crop === 'profile' ? PROFILE_CROP : null,
-      onChange: (url) => { holder.dataset.value = url; form.classList.add('is-dirty'); },
+      crop: CROP[holder.dataset.crop] || null,
+      frame: holder.dataset.shapeField ? s[holder.dataset.shapeField] : null,
+      onChange: (url, info) => {
+        holder.dataset.value = url;
+        // The shape chosen in the cropper is how the photo is framed on the site.
+        const shapeInput = holder.dataset.shapeField && form[holder.dataset.shapeField];
+        if (shapeInput && info?.frame) shapeInput.value = info.frame.id;
+        form.classList.add('is-dirty');
+      },
     }));
     holder.dataset.value = s[key] || '';
   }
@@ -370,11 +385,15 @@ function updateFontSample() {
 /* ---------- image uploader ---------- */
 
 // `crop` (optional): image-cropper options. When set, a chosen photo opens the
-// cropper first and only the cropped result is uploaded.
-function imageUploader({ value, onChange, crop = null }) {
+// cropper first and only the cropped result is uploaded. `frame` is the id of
+// the frame to preselect (e.g. the hero's saved shape).
+function imageUploader({ value, onChange, crop = null, frame = null }) {
   let current = value;
-  const file = el('input', { type: 'file', accept: (crop ? CROPPABLE_TYPES : IMAGE_TYPES).join(','), hidden: true });
-  const drop = el('div', { class: `uploader-drop ${crop?.shape === 'round' ? 'round' : ''}`, tabindex: '0', role: 'button', 'aria-label': 'Choose a photo' });
+  // The preview takes the shape of the last crop (round previews for circles).
+  let previewFrame = crop ? (crop.frames.find((f) => f.id === frame) || crop.frames[0]) : null;
+  const accept = crop ? [...CROPPABLE_TYPES, ...PASS_THROUGH] : IMAGE_TYPES;
+  const file = el('input', { type: 'file', accept: accept.join(','), hidden: true });
+  const drop = el('div', { class: 'uploader-drop', tabindex: '0', role: 'button', 'aria-label': 'Choose a photo' });
   const removeBtn = el('button', { class: 'btn btn-text btn-sm', type: 'button' }, 'Remove');
   const adjustBtn = el('button', { class: 'btn btn-ghost btn-sm', type: 'button' }, 'Adjust');
   const urlInput = el('input', { type: 'url', placeholder: 'or paste an https:// image link' });
@@ -387,19 +406,24 @@ function imageUploader({ value, onChange, crop = null }) {
       drop.append(el('div', { class: 'ph', html: `${icon('upload')}<span>Drop a photo<br/>or click</span>` }));
     }
     removeBtn.hidden = !current;
+    drop.classList.toggle('round', previewFrame?.shape === 'round');
     // Re-cropping needs readable pixels, so only for photos stored on this server.
-    adjustBtn.hidden = !(crop && /^\/uploads\//.test(current || ''));
+    adjustBtn.hidden = !(crop && /^\/uploads\/.+\.(jpe?g|png|webp|avif)$/i.test(current || ''));
   };
-  const set = (url) => { current = url; paint(); onChange(url); };
+  const set = (url, info) => { current = url; paint(); onChange(url, info); };
 
   // Crop on the client, then upload only the cropped file through the normal upload API.
   const cropAndUpload = async (source) => {
     try {
-      const url = await openImageCropper(source, {
+      const result = await openImageCropper(source, {
         ...crop,
-        onSave: async (cropped) => (await uploadFiles([cropped]))[0].url,
+        frame: previewFrame?.id,
+        onSave: async (cropped, info) => ({ url: (await uploadFiles([cropped]))[0].url, info }),
       });
-      if (url) set(url); // the preview itself confirms the new photo
+      if (result) {
+        previewFrame = result.info.frame;
+        set(result.url, result.info); // the preview itself confirms the new photo
+      }
     } catch (err) {
       toast(err.message, 'error');
     }
@@ -407,7 +431,10 @@ function imageUploader({ value, onChange, crop = null }) {
 
   const handle = async (files) => {
     if (!files?.length) return;
-    if (crop) {
+    if (crop && PASS_THROUGH.includes(files[0].type)) {
+      // Fall through to a direct upload, keeping the GIF animated.
+      toast('GIFs are uploaded without cropping so the animation is kept.');
+    } else if (crop) {
       try {
         validateImageFile(files[0], crop);
       } catch (err) {
@@ -448,12 +475,19 @@ function imageUploader({ value, onChange, crop = null }) {
   return el('div', { class: 'uploader' },
     drop,
     el('div', { class: 'uploader-side' },
-      el('p', { class: 'tiny muted' }, crop ? 'JPG, PNG or WEBP · up to 25 MB · you choose the crop next' : 'JPG, PNG, WEBP, GIF or AVIF · up to 25 MB'),
+      el('p', { class: 'tiny muted' }, crop ? cropHint(crop) : 'JPG, PNG, WEBP, GIF or AVIF · up to 25 MB'),
       el('div', { class: 'row' }, el('button', { class: 'btn btn-ghost btn-sm', type: 'button', onclick: () => file.click(), html: `${icon('upload')}<span>Upload</span>` }), crop ? adjustBtn : null, removeBtn),
       el('label', { class: 'field' }, urlInput),
       file,
     ),
   );
+}
+
+// e.g. "Crop as Circle or Square · JPG, PNG, WEBP, AVIF or GIF · up to 25 MB"
+function cropHint(crop) {
+  const names = [...new Set(crop.frames.map((f) => f.label))];
+  const shapes = names.length > 1 ? `${names.slice(0, -1).join(', ')} or ${names.at(-1)}` : names[0];
+  return `Crop as ${shapes} · JPG, PNG, WEBP, AVIF or GIF · up to 25 MB`;
 }
 
 /* ---------- collections ---------- */
@@ -558,23 +592,73 @@ async function removeItem(name, it) {
   }
 }
 
+// Several photos at once: each one is cropped in turn ("Crop photo 2 of 5"),
+// the last chosen shape is remembered, and any photo can be skipped.
 async function bulkAdd(name, files) {
-  const images = [...files].filter((f) => IMAGE_TYPES.includes(f.type));
-  if (!images.length) { toast('No supported images found in that selection.', 'error'); return; }
-  toast(`Uploading ${images.length} photo${images.length > 1 ? 's' : ''}…`);
-  try {
-    const uploaded = await uploadFiles(images);
-    for (const f of uploaded) {
-      const rec = await api('POST', `/api/c/${name}`, { image: f.url, caption: '' });
-      state.data[name].push(rec);
+  const crop = CROP.gallery;
+  const gifs = [];
+  const toCrop = [];
+  const rejected = [];
+  for (const f of files) {
+    if (PASS_THROUGH.includes(f.type)) { gifs.push(f); continue; }
+    try {
+      validateImageFile(f, crop);
+      toCrop.push(f);
+    } catch {
+      rejected.push(f.name);
     }
+  }
+  if (rejected.length) toast(`Skipped ${rejected.length} unsupported file${rejected.length > 1 ? 's' : ''}: ${rejected.join(', ')}`, 'error');
+  if (!gifs.length && !toCrop.length) return;
+
+  let added = 0;
+  const addPhoto = async (url) => {
+    const rec = await api('POST', `/api/c/${name}`, { image: url, caption: '' });
+    state.data[name].push(rec);
+    added += 1;
     renderCollection(name);
-    renderOverview();
-    refreshPreview();
-    toast(`${uploaded.length} photo${uploaded.length > 1 ? 's' : ''} added. Click edit to add captions.`);
+  };
+
+  try {
+    if (gifs.length) {
+      for (const f of await uploadFiles(gifs)) await addPhoto(f.url);
+    }
   } catch (err) {
     toast(err.message, 'error');
-    await reload();
+  }
+
+  let frame = crop.frames[0].id;
+  for (let i = 0; i < toCrop.length; i++) {
+    let result;
+    try {
+      result = await openImageCropper(toCrop[i], {
+        ...crop,
+        frame,
+        title: toCrop.length > 1 ? `Crop photo ${i + 1} of ${toCrop.length}` : crop.title,
+        allowSkip: toCrop.length > 1,
+        skipLabel: 'Skip photo',
+        onSave: async (cropped, info) => {
+          const [up] = await uploadFiles([cropped]);
+          await addPhoto(up.url);
+          return info;
+        },
+      });
+    } catch (err) {
+      toast(`${toCrop[i].name}: ${err.message}`, 'error'); // unreadable file → carry on with the rest
+      continue;
+    }
+    if (result === null) {
+      const left = toCrop.length - i;
+      if (left > 1) toast(`Stopped. ${left} photos were not added.`);
+      break;
+    }
+    if (result !== CROP_SKIPPED) frame = result.frame.id;
+  }
+
+  if (added) {
+    renderOverview();
+    refreshPreview();
+    toast(`${added} photo${added > 1 ? 's' : ''} added. Click edit to add captions.`);
   }
 }
 

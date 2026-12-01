@@ -1,24 +1,47 @@
-// Reusable image cropper, in the style of Instagram / WhatsApp profile photos:
+// Reusable image cropper, in the style of Instagram / WhatsApp:
 // the crop frame stays fixed and the photo moves and zooms underneath it.
 // Built on Cropper.js v1 (loaded lazily the first time a cropper opens).
 //
 //   const result = await openImageCropper(file, {
-//     aspectRatio: 1, shape: 'round', outputWidth: 512,
-//     onSave: async (croppedFile) => upload(croppedFile),   // may throw → error shown, modal stays open
+//     frames: [FRAMES.circle, FRAMES.square],   // shape picker (omit for a single frame)
+//     frame: 'circle',                           // initially selected frame id
+//     outputSize: 512,                           // long edge of the result in px
+//     onSave: async (croppedFile, { frame }) => upload(croppedFile), // may throw → error shown, modal stays open
 //   });
-//   // result = whatever onSave returned, or null if the user cancelled.
+//   // result = whatever onSave returned, null if cancelled, or CROP_SKIPPED.
 
 const CROPPER_JS = '/vendor/cropper/cropper.esm.js';
 const STYLESHEETS = ['/vendor/cropper/cropper.min.css', '/css/image-cropper.css'];
 
-export const CROPPABLE_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
-const CROPPABLE_EXT = /\.(jpe?g|png|webp)$/i;
+export const CROPPABLE_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/avif'];
+const CROPPABLE_EXT = /\.(jpe?g|png|webp|avif)$/i;
+
+/** Returned when the user presses "Skip" (only offered with `allowSkip`). */
+export const CROP_SKIPPED = Symbol('crop-skipped');
+
+/**
+ * Ready-made crop frames. `aspectRatio` is width / height, or 'original'
+ * to keep the photo's own proportions. `shape` is the overlay style.
+ */
+export const FRAMES = Object.freeze({
+  circle: { id: 'circle', label: 'Circle', ratio: '1:1', aspectRatio: 1, shape: 'round' },
+  square: { id: 'square', label: 'Square', ratio: '1:1', aspectRatio: 1, shape: 'rect' },
+  landscape: { id: 'landscape', label: 'Landscape', ratio: '16:10', aspectRatio: 16 / 10, shape: 'rect' },
+  landscape43: { id: 'landscape43', label: 'Landscape', ratio: '4:3', aspectRatio: 4 / 3, shape: 'rect' },
+  portrait: { id: 'portrait', label: 'Portrait', ratio: '4:5', aspectRatio: 4 / 5, shape: 'rect' },
+  portrait34: { id: 'portrait34', label: 'Portrait', ratio: '3:4', aspectRatio: 3 / 4, shape: 'rect' },
+  original: { id: 'original', label: 'Original', ratio: 'Full photo', aspectRatio: 'original', shape: 'rect' },
+});
 
 const DEFAULTS = {
-  aspectRatio: 1, // width / height of the crop frame
-  shape: 'round', // 'round' (circle / ellipse overlay) or 'rect'
-  outputWidth: 512, // final image width in px; height follows the aspect ratio
+  frames: null, // array of frames; a picker is shown when there are 2+
+  frame: null, // id of the frame selected at open
+  aspectRatio: 1, // used when `frames` is not given
+  shape: 'round', // used when `frames` is not given: 'round' or 'rect'
+  outputSize: 512, // long edge of the result in px (the other edge follows the frame)
   outputType: 'auto', // 'auto' | 'image/jpeg' | 'image/png' | 'image/webp'
+  allowSkip: false, // show a "Skip" button (for batches); resolves CROP_SKIPPED
+  skipLabel: 'Skip',
   quality: 0.92, // JPEG / WebP quality
   maxZoom: 5, // how far past "fill the frame" the user may zoom in
   maxFileSize: 25 * 1024 * 1024,
@@ -44,7 +67,7 @@ export function validateImageFile(file, options = {}) {
     const heic = /hei[cf]/i.test(file.type) || /\.hei[cf]$/i.test(name);
     throw new Error(heic
       ? `“${name}” is a HEIC photo. Please export it as JPG or PNG first.`
-      : `“${name}” is not supported. Please choose a JPG, PNG or WEBP image.`);
+      : `“${name}” is not supported. Please choose a JPG, PNG, WEBP or AVIF image.`);
   }
   if (file.size === 0) throw new Error(`“${name}” is empty.`);
   if (file.size > maxFileSize) {
@@ -149,7 +172,7 @@ async function prepareSource(source, opts, urls) {
   }
 
   const scale = Math.min(1, opts.maxWorkingSize / Math.max(w, h));
-  if (scale === 1) return { url, sourceType };
+  if (scale === 1) return { url, sourceType, width: w, height: h };
 
   const canvas = document.createElement('canvas');
   canvas.width = Math.round(w * scale);
@@ -158,6 +181,7 @@ async function prepareSource(source, opts, urls) {
   g.imageSmoothingQuality = 'high';
   g.drawImage(img, 0, 0, canvas.width, canvas.height);
   img.src = '';
+  const { width, height } = canvas;
   const workingType = sourceType === 'image/jpeg' ? 'image/jpeg' : pickOutputType('auto', sourceType);
   const blob = await toBlob(canvas, workingType, 0.95);
   freeCanvas(canvas);
@@ -167,7 +191,7 @@ async function prepareSource(source, opts, urls) {
   }
   const working = URL.createObjectURL(blob);
   urls.add(working);
-  return { url: working, sourceType };
+  return { url: working, sourceType, width, height };
 }
 
 /* ------------------------------------------------------------------ */
@@ -204,6 +228,7 @@ function buildDialog(opts) {
           <div class="ic-loading" role="status"><span class="ic-spinner"></span><span>Preparing photo…</span></div>
         </div>
       </div>
+      <div class="ic-frames" role="radiogroup" aria-label="Crop shape" hidden></div>
       <div class="ic-zoom">
         <button type="button" class="ic-icon-btn" data-ic="zoom-out" aria-label="Zoom out">${svg('minus')}</button>
         <input type="range" class="ic-range" min="0" max="1000" step="1" value="0" aria-label="Zoom" />
@@ -213,6 +238,7 @@ function buildDialog(opts) {
       <footer class="ic-foot">
         <button type="button" class="ic-btn ic-btn-ghost" data-ic="reset">${svg('reset')}<span>Reset</span></button>
         <span class="ic-spacer"></span>
+        <button type="button" class="ic-btn ic-btn-text" data-ic="skip" hidden></button>
         <button type="button" class="ic-btn ic-btn-text" data-ic="cancel">Cancel</button>
         <button type="button" class="ic-btn ic-btn-primary" data-ic="save"><span class="ic-spinner sm"></span><span class="ic-save-label"></span></button>
       </footer>
@@ -220,22 +246,63 @@ function buildDialog(opts) {
   dialog.querySelector('#ic-title').textContent = opts.title;
   dialog.querySelector('.ic-hint').textContent = opts.hint;
   dialog.querySelector('.ic-save-label').textContent = opts.saveLabel;
-  const stage = dialog.querySelector('.ic-stage');
-  stage.classList.add(opts.shape === 'rect' ? 'is-rect' : 'is-round');
-  stage.style.setProperty('--ic-aspect', String(opts.aspectRatio));
+  if (opts.allowSkip) {
+    const skip = dialog.querySelector('[data-ic="skip"]');
+    skip.textContent = opts.skipLabel;
+    skip.hidden = false;
+  }
+  // Shape picker: only when there is a real choice.
+  if (opts.frames.length > 1) {
+    const picker = dialog.querySelector('.ic-frames');
+    for (const f of opts.frames) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'ic-frame';
+      btn.dataset.ic = 'frame';
+      btn.dataset.frame = f.id;
+      btn.setAttribute('role', 'radio');
+      btn.setAttribute('aria-checked', 'false');
+      const icon = document.createElement('span');
+      icon.className = `ic-frame-icon is-${f.aspectRatio === 'original' ? 'original' : f.shape}`;
+      icon.style.setProperty('--ic-icon-aspect', String(f.aspectRatio === 'original' ? 1.35 : f.aspectRatio));
+      const text = document.createElement('span');
+      text.className = 'ic-frame-text';
+      const label = document.createElement('strong');
+      label.textContent = f.label;
+      const ratio = document.createElement('small');
+      ratio.textContent = f.ratio || '';
+      text.append(label, ratio);
+      btn.append(icon, text);
+      picker.append(btn);
+    }
+    picker.hidden = false;
+  }
   return dialog;
+}
+
+// Accept `frames` or the simple aspectRatio/shape form, and legacy `outputWidth`.
+function normalizeOptions(options) {
+  const opts = { ...DEFAULTS, ...options };
+  if (options.outputSize == null && options.outputWidth != null) opts.outputSize = options.outputWidth;
+  if (!Array.isArray(opts.frames) || opts.frames.length === 0) {
+    if (!(opts.aspectRatio > 0)) throw new Error('aspectRatio must be a positive number.');
+    opts.frames = [{ id: 'custom', label: 'Crop', aspectRatio: opts.aspectRatio, shape: opts.shape === 'rect' ? 'rect' : 'round' }];
+  }
+  for (const f of opts.frames) {
+    if (!f?.id || !(f.aspectRatio === 'original' || f.aspectRatio > 0)) throw new Error('Each frame needs an id and an aspectRatio.');
+  }
+  return opts;
 }
 
 let openCount = 0;
 
 /**
  * Open the cropper for a File/Blob or an image URL.
- * Resolves with onSave's return value, or null if cancelled.
+ * Resolves with onSave's return value, null if cancelled, or CROP_SKIPPED.
  * Rejects only if the image cannot be loaded at all.
  */
 export async function openImageCropper(source, options = {}) {
-  const opts = { ...DEFAULTS, ...options };
-  if (!(opts.aspectRatio > 0)) throw new Error('aspectRatio must be a positive number.');
+  const opts = normalizeOptions(options);
   if (source instanceof Blob) validateImageFile(source, opts);
   if (openCount > 0) return null; // one cropper at a time
   openCount += 1;
@@ -245,19 +312,24 @@ export async function openImageCropper(source, options = {}) {
   const dialog = buildDialog(opts);
   const q = (sel) => dialog.querySelector(sel);
   const stage = q('.ic-stage');
+  const img = q('.ic-img');
   const range = q('.ic-range');
   const errorEl = q('.ic-error');
   const saveBtn = q('[data-ic="save"]');
   const controls = [...dialog.querySelectorAll('button, input')];
   document.body.append(dialog);
 
+  let Cropper = null;
   let cropper = null;
+  let prepared = null; // { url, sourceType, width, height }
+  let frame = opts.frames.find((f) => f.id === opts.frame) || opts.frames[0];
   let minRatio = 1;
   let maxRatio = 1;
   let saving = false;
-  let sourceType = '';
   let finish;
   const done = new Promise((resolve) => { finish = resolve; });
+
+  const aspectOf = (f) => (f.aspectRatio === 'original' ? prepared.width / prepared.height : f.aspectRatio);
 
   const setBusy = (busy, { keepCancel = false } = {}) => {
     controls.forEach((c) => {
@@ -273,7 +345,7 @@ export async function openImageCropper(source, options = {}) {
     cropper = null;
     urls.forEach((u) => URL.revokeObjectURL(u));
     urls.clear();
-    q('.ic-img').removeAttribute('src');
+    img.removeAttribute('src');
     window.removeEventListener('resize', onResize);
     openCount -= 1;
   };
@@ -282,18 +354,19 @@ export async function openImageCropper(source, options = {}) {
   const close = (result) => {
     if (closed) return;
     closed = true;
-    // Release focus before the dialog closes, and detach it a frame later:
-    // removing a just-closed modal in the same task can leave Chrome's text
-    // input pointing at nothing, so the next keystrokes would be lost.
-    if (dialog.contains(document.activeElement)) document.activeElement.blur();
     if (dialog.open) dialog.close();
     cleanup();
-    requestAnimationFrame(() => {
-      dialog.remove();
-      if (opener?.isConnected && opener !== document.body && typeof opener.focus === 'function') {
-        opener.focus({ preventScroll: true });
-      }
-    });
+    dialog.remove();
+    // Return focus to whatever opened the cropper. Chrome restores focus after a
+    // modal closes from a click but not keyboard input (typing would be lost),
+    // so explicitly re-focus: blur() + focus() re-attaches the keyboard.
+    const target = opener?.isConnected && opener !== document.body && typeof opener.focus === 'function'
+      ? opener
+      : document.activeElement;
+    if (target && target !== document.body) {
+      target.blur();
+      target.focus({ preventScroll: true });
+    }
     finish(result);
   };
 
@@ -323,17 +396,86 @@ export async function openImageCropper(source, options = {}) {
     clearTimeout(resizeTimer);
     resizeTimer = setTimeout(() => {
       if (!cropper) return;
-      const before = minRatio;
       measureLimits();
-      if (currentRatio() < minRatio || before !== minRatio) syncSlider();
+      syncSlider();
     }, 150);
   }
   function measureLimits() {
     const box = cropper.getContainerData();
-    const img = cropper.getImageData();
+    const data = cropper.getImageData();
     // "Fill the frame" = cover: the smallest zoom that leaves no empty space.
-    minRatio = Math.max(box.width / img.naturalWidth, box.height / img.naturalHeight);
+    minRatio = Math.max(box.width / data.naturalWidth, box.height / data.naturalHeight);
     maxRatio = minRatio * opts.maxZoom;
+  }
+
+  // ---------- frames ----------
+  function paintFrame() {
+    stage.classList.toggle('is-round', frame.shape === 'round');
+    stage.classList.toggle('is-rect', frame.shape !== 'round');
+    stage.style.setProperty('--ic-aspect', String(aspectOf(frame)));
+    dialog.querySelectorAll('[data-frame]').forEach((b) => {
+      const on = b.dataset.frame === frame.id;
+      b.setAttribute('aria-checked', String(on));
+      b.tabIndex = on ? 0 : -1;
+    });
+  }
+
+  // (Re)build Cropper.js for the current frame. The stage has already been
+  // resized by paintFrame(), so Cropper measures the new container.
+  function buildCropper() {
+    return new Promise((resolve) => {
+      cropper = new Cropper(img, {
+        viewMode: 3, // the photo always covers the whole frame → no empty space
+        dragMode: 'move',
+        aspectRatio: aspectOf(frame),
+        autoCropArea: 1,
+        cropBoxMovable: false,
+        cropBoxResizable: false,
+        toggleDragModeOnDblclick: false,
+        guides: false,
+        center: false,
+        highlight: false,
+        background: false,
+        modal: false,
+        rotatable: false,
+        scalable: false,
+        checkOrientation: false, // the browser already applied EXIF orientation
+        responsive: true,
+        restore: true,
+        zoomOnWheel: true,
+        wheelZoomRatio: 0.08,
+        zoomOnTouch: true,
+        minContainerWidth: 120,
+        minContainerHeight: 120,
+        ready: resolve,
+        zoom(e) {
+          // Cap zoom-in; zoom-out is already capped by viewMode 3.
+          if (e.detail.ratio > maxRatio && e.detail.ratio > e.detail.oldRatio) e.preventDefault();
+        },
+        crop: syncSlider,
+        cropstart: () => stage.classList.add('is-moving'),
+        cropend: () => stage.classList.remove('is-moving'),
+      });
+    });
+  }
+
+  async function switchFrame(id) {
+    const next = opts.frames.find((f) => f.id === id);
+    if (!next || next === frame || saving) return;
+    frame = next;
+    showError('');
+    stage.classList.remove('is-ready');
+    setBusy(true, { keepCancel: true });
+    cropper?.destroy();
+    cropper = null;
+    paintFrame();
+    await Promise.race([buildCropper(), done]);
+    if (closed) return;
+    measureLimits();
+    syncSlider();
+    stage.classList.add('is-ready');
+    setBusy(false);
+    dialog.querySelector(`[data-frame="${frame.id}"]`)?.focus({ preventScroll: true, focusVisible: false });
   }
 
   // ---------- events ----------
@@ -347,8 +489,12 @@ export async function openImageCropper(source, options = {}) {
     const action = btn.dataset.ic;
     if (action === 'cancel') {
       if (!saving) close(null);
+    } else if (action === 'skip') {
+      if (!saving) close(CROP_SKIPPED);
     } else if (!cropper) {
       // ignore controls until ready
+    } else if (action === 'frame') {
+      await switchFrame(btn.dataset.frame);
     } else if (action === 'zoom-in') {
       zoomStep(1);
     } else if (action === 'zoom-out') {
@@ -360,6 +506,15 @@ export async function openImageCropper(source, options = {}) {
     } else if (action === 'save') {
       await save();
     }
+  });
+  // Arrow keys move between shapes inside the picker (radio-group behaviour).
+  q('.ic-frames').addEventListener('keydown', (e) => {
+    const keys = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 };
+    if (!(e.key in keys) || !cropper) return;
+    e.preventDefault();
+    const i = opts.frames.indexOf(frame);
+    const next = opts.frames[(i + keys[e.key] + opts.frames.length) % opts.frames.length];
+    switchFrame(next.id);
   });
   range.addEventListener('input', () => {
     if (cropper) zoomTo(fromSlider(Number(range.value)));
@@ -381,6 +536,17 @@ export async function openImageCropper(source, options = {}) {
     }
   });
 
+  function outputSize() {
+    const aspect = aspectOf(frame);
+    // "Original" never upscales; fixed frames always produce the full size.
+    const long = frame.aspectRatio === 'original'
+      ? Math.min(opts.outputSize, Math.max(prepared.width, prepared.height))
+      : opts.outputSize;
+    return aspect >= 1
+      ? { width: Math.round(long), height: Math.round(long / aspect) }
+      : { width: Math.round(long * aspect), height: Math.round(long) };
+  }
+
   async function save() {
     if (saving) return;
     saving = true;
@@ -389,12 +555,9 @@ export async function openImageCropper(source, options = {}) {
     setBusy(true);
     let canvas = null;
     try {
-      const type = pickOutputType(opts.outputType, sourceType);
-      const width = Math.round(opts.outputWidth);
-      const height = Math.round(opts.outputWidth / opts.aspectRatio);
+      const type = pickOutputType(opts.outputType, prepared.sourceType);
       canvas = cropper.getCroppedCanvas({
-        width,
-        height,
+        ...outputSize(),
         imageSmoothingEnabled: true,
         imageSmoothingQuality: 'high',
         fillColor: type === 'image/jpeg' ? '#ffffff' : 'transparent',
@@ -403,7 +566,8 @@ export async function openImageCropper(source, options = {}) {
       const blob = await toBlob(canvas, type, opts.quality);
       const ext = EXT[blob.type] || 'png';
       const file = new File([blob], `photo-${Date.now().toString(36)}.${ext}`, { type: blob.type });
-      const result = opts.onSave ? await opts.onSave(file) : file;
+      const info = { frame, width: canvas.width, height: canvas.height };
+      const result = opts.onSave ? await opts.onSave(file, info) : file;
       saving = false;
       close(result);
     } catch (err) {
@@ -431,52 +595,18 @@ export async function openImageCropper(source, options = {}) {
     }).catch(() => {});
     const loaded = await Promise.race([Promise.all([loadAssets(), prep]), done]);
     if (closed) return done;
-    const [Cropper, prepared] = loaded;
-    sourceType = prepared.sourceType;
-    const img = q('.ic-img');
+    [Cropper, prepared] = loaded;
+    paintFrame();
     img.src = prepared.url; // Cropper.js reads the src when constructed
-    const ready = new Promise((resolve) => {
-      cropper = new Cropper(img, {
-        viewMode: 3, // the photo always covers the whole frame → no empty space
-        dragMode: 'move',
-        aspectRatio: opts.aspectRatio,
-        autoCropArea: 1,
-        cropBoxMovable: false,
-        cropBoxResizable: false,
-        toggleDragModeOnDblclick: false,
-        guides: false,
-        center: false,
-        highlight: false,
-        background: false,
-        modal: false,
-        rotatable: false,
-        scalable: false,
-        checkOrientation: false, // the browser already applied EXIF orientation
-        responsive: true,
-        restore: true,
-        zoomOnWheel: true,
-        wheelZoomRatio: 0.08,
-        zoomOnTouch: true,
-        minContainerWidth: 160,
-        minContainerHeight: 160,
-        ready: resolve,
-        zoom(e) {
-          // Cap zoom-in; zoom-out is already capped by viewMode 3.
-          if (e.detail.ratio > maxRatio && e.detail.ratio > e.detail.oldRatio) e.preventDefault();
-        },
-        crop: syncSlider,
-        cropstart: () => stage.classList.add('is-moving'),
-        cropend: () => stage.classList.remove('is-moving'),
-      });
-    });
-    await Promise.race([ready, done]);
+    await Promise.race([buildCropper(), done]);
     if (closed) return done;
     measureLimits();
     syncSlider();
     window.addEventListener('resize', onResize);
     stage.classList.add('is-ready');
     setBusy(false);
-    stage.focus({ preventScroll: true });
+    // Keyboard users can move/zoom right away; no focus ring for mouse/touch opens.
+    stage.focus({ preventScroll: true, focusVisible: false });
   } catch (err) {
     const cancelled = closed;
     close(null);

@@ -202,6 +202,7 @@ function renderExperience() {
   $('#subtitle').textContent = s.subtitle;
   if (s.heroImage) {
     $('#heroPhoto').hidden = false;
+    $('#heroPhoto').classList.toggle('square', s.heroShape === 'square'); // framed as cropped in the admin
     $('#heroPhoto img').src = s.heroImage;
     $('#heroPhoto img').alt = s.herName;
   }
