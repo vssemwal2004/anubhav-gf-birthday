@@ -1,0 +1,148 @@
+/* ==========================================================================
+   Image cropper dialog (used by public/js/image-cropper.js)
+   Picks up the host page's design tokens when present, with fallbacks.
+   ========================================================================== */
+
+.ic-dialog {
+  --ic-text: var(--text, #f4f1fa);
+  --ic-muted: var(--muted, rgb(244 241 250 / 0.6));
+  --ic-line: var(--line-2, rgb(255 255 255 / 0.16));
+  --ic-accent: var(--rose, #ff5c8a);
+  --ic-grad: var(--grad, linear-gradient(120deg, #ff5c8a, #8b5cf6));
+  --ic-danger: #fda4af;
+  --ic-ease: var(--ease, cubic-bezier(0.22, 1, 0.36, 1));
+  padding: 0; border: 0; background: transparent; color: var(--ic-text);
+  width: min(540px, calc(100vw - 16px)); max-width: none; max-height: calc(100dvh - 16px);
+  font-family: var(--sans, system-ui, sans-serif);
+}
+.ic-dialog::backdrop { background: rgb(5 4 10 / 0.78); backdrop-filter: blur(10px); }
+.ic-dialog[open] { animation: ic-in 0.4s var(--ic-ease); }
+@keyframes ic-in { from { opacity: 0; transform: translateY(18px) scale(0.97); } }
+
+.ic-panel {
+  display: flex; flex-direction: column; gap: 16px; padding: 20px; border-radius: 26px; max-height: calc(100dvh - 16px); overflow: auto;
+  background: linear-gradient(160deg, #1b1726, #100d18); border: 1px solid var(--ic-line);
+  box-shadow: 0 40px 100px -20px rgb(0 0 0 / 0.9);
+}
+
+.ic-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.ic-head h2 { margin: 0; font-family: var(--serif, Georgia, serif); font-weight: 500; font-size: 1.35rem; }
+.ic-hint { margin: 4px 0 0; font-size: 0.84rem; color: var(--ic-muted); }
+
+/* ---------- stage ---------- */
+.ic-stage-wrap { display: grid; place-items: center; }
+.ic-stage {
+  --ic-aspect: 1;
+  position: relative; overflow: hidden; border-radius: 18px; background: #000;
+  width: min(100%, calc(58dvh * var(--ic-aspect))); aspect-ratio: var(--ic-aspect);
+  touch-action: none; user-select: none; -webkit-user-select: none; outline: none;
+}
+.ic-stage:focus-visible { box-shadow: 0 0 0 3px rgb(255 92 138 / 0.5); }
+.ic-img { display: block; max-width: 100%; opacity: 0; }
+
+/* Darkened area outside the frame + the frame outline. */
+.ic-mask { position: absolute; inset: 0; z-index: 3; pointer-events: none; }
+.ic-mask::before {
+  content: ''; position: absolute; inset: 0; border: 2px solid rgb(255 255 255 / 0.92);
+  box-shadow: 0 0 0 100vmax rgb(0 0 0 / 0.58), inset 0 0 0 1px rgb(0 0 0 / 0.25);
+}
+.ic-stage.is-round .ic-mask::before { border-radius: 50%; }
+.ic-stage.is-rect .ic-mask::before { border-radius: 4px; box-shadow: inset 0 0 0 1px rgb(0 0 0 / 0.25); }
+
+/* Rule-of-thirds grid, shown only while dragging or zooming. */
+.ic-grid {
+  position: absolute; inset: 0; z-index: 2; pointer-events: none; opacity: 0; transition: opacity 0.25s;
+  background:
+    linear-gradient(to right, transparent calc(33.333% - 0.5px), rgb(255 255 255 / 0.55) calc(33.333% - 0.5px), rgb(255 255 255 / 0.55) calc(33.333% + 0.5px), transparent calc(33.333% + 0.5px), transparent calc(66.666% - 0.5px), rgb(255 255 255 / 0.55) calc(66.666% - 0.5px), rgb(255 255 255 / 0.55) calc(66.666% + 0.5px), transparent calc(66.666% + 0.5px)),
+    linear-gradient(to bottom, transparent calc(33.333% - 0.5px), rgb(255 255 255 / 0.55) calc(33.333% - 0.5px), rgb(255 255 255 / 0.55) calc(33.333% + 0.5px), transparent calc(33.333% + 0.5px), transparent calc(66.666% - 0.5px), rgb(255 255 255 / 0.55) calc(66.666% - 0.5px), rgb(255 255 255 / 0.55) calc(66.666% + 0.5px), transparent calc(66.666% + 0.5px));
+}
+.ic-stage.is-round .ic-grid { border-radius: 50%; }
+.ic-stage.is-moving .ic-grid { opacity: 1; }
+
+.ic-loading {
+  position: absolute; inset: 0; z-index: 4; display: grid; place-content: center; justify-items: center; gap: 12px;
+  font-size: 0.86rem; color: var(--ic-muted); background: #0c0a12; transition: opacity 0.3s, visibility 0.3s;
+}
+.ic-stage.is-ready .ic-loading { opacity: 0; visibility: hidden; }
+
+/* Cropper.js overrides: the frame is fixed, so hide its handles and chrome. */
+.ic-stage .cropper-container { position: absolute; inset: 0; }
+.ic-stage .cropper-view-box { outline: 0; }
+.ic-stage .cropper-face { background: transparent; opacity: 0; }
+.ic-stage .cropper-line, .ic-stage .cropper-point, .ic-stage .cropper-modal { display: none; }
+.ic-stage .cropper-move { cursor: grab; }
+.ic-stage.is-moving .cropper-move { cursor: grabbing; }
+.ic-stage .cropper-canvas img, .ic-stage .cropper-view-box img { image-rendering: auto; }
+
+/* ---------- zoom ---------- */
+.ic-zoom { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 12px; padding: 0 2px; }
+.ic-range {
+  --ic-fill: 0%;
+  -webkit-appearance: none; appearance: none; width: 100%; height: 28px; background: transparent; cursor: pointer; margin: 0;
+}
+.ic-range::-webkit-slider-runnable-track {
+  height: 4px; border-radius: 999px;
+  background: linear-gradient(to right, var(--ic-accent) var(--ic-fill), rgb(255 255 255 / 0.16) var(--ic-fill));
+}
+.ic-range::-moz-range-track { height: 4px; border-radius: 999px; background: rgb(255 255 255 / 0.16); }
+.ic-range::-moz-range-progress { height: 4px; border-radius: 999px; background: var(--ic-accent); }
+.ic-range::-webkit-slider-thumb {
+  -webkit-appearance: none; width: 20px; height: 20px; margin-top: -8px; border-radius: 50%; background: #fff;
+  box-shadow: 0 2px 8px rgb(0 0 0 / 0.5), 0 0 0 4px rgb(255 92 138 / 0.25); transition: transform 0.2s var(--ic-ease);
+}
+.ic-range::-moz-range-thumb { width: 20px; height: 20px; border: 0; border-radius: 50%; background: #fff; box-shadow: 0 2px 8px rgb(0 0 0 / 0.5), 0 0 0 4px rgb(255 92 138 / 0.25); }
+.ic-range:active::-webkit-slider-thumb { transform: scale(1.15); }
+.ic-range:focus-visible { outline: none; }
+.ic-range:focus-visible::-webkit-slider-thumb { box-shadow: 0 0 0 5px rgb(255 92 138 / 0.5); }
+.ic-range:disabled { opacity: 0.4; cursor: default; }
+
+/* ---------- buttons ---------- */
+.ic-icon-btn {
+  display: inline-grid; place-items: center; width: 38px; height: 38px; flex: none; border-radius: 12px; cursor: pointer;
+  border: 1px solid var(--ic-line); background: rgb(255 255 255 / 0.05); color: var(--ic-muted);
+  transition: color 0.2s, background 0.2s, border-color 0.2s;
+}
+.ic-icon-btn:hover:not(:disabled) { color: var(--ic-text); background: rgb(255 255 255 / 0.1); }
+.ic-icon-btn:disabled { opacity: 0.35; cursor: default; }
+.ic-icon-btn svg, .ic-btn svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
+
+.ic-error { margin: -4px 0 0; min-height: 1.2em; font-size: 0.86rem; color: var(--ic-danger); }
+.ic-error:empty { min-height: 0; margin: 0; }
+
+.ic-foot { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.ic-spacer { flex: 1; }
+.ic-btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 8px; padding: 11px 20px; border-radius: 12px;
+  border: 1px solid transparent; font: inherit; font-weight: 500; font-size: 0.92rem; cursor: pointer; white-space: nowrap; color: var(--ic-text);
+  transition: transform 0.25s var(--ic-ease), box-shadow 0.25s, background 0.2s, opacity 0.2s;
+}
+.ic-btn:active:not(:disabled) { transform: scale(0.97); }
+.ic-btn:disabled { opacity: 0.5; cursor: default; }
+.ic-btn-primary { color: #fff; background: var(--ic-grad); box-shadow: 0 10px 26px -10px rgb(255 92 138 / 0.85), inset 0 1px 0 rgb(255 255 255 / 0.25); }
+.ic-btn-ghost { background: rgb(255 255 255 / 0.05); border-color: var(--ic-line); }
+.ic-btn-text { background: none; color: var(--ic-muted); }
+.ic-btn-text:hover:not(:disabled) { color: var(--ic-text); }
+.ic-btn-primary.is-loading { opacity: 1; }
+
+.ic-spinner {
+  width: 28px; height: 28px; border-radius: 50%; border: 2.5px solid rgb(255 255 255 / 0.15); border-top-color: var(--ic-accent);
+  animation: ic-spin 0.8s linear infinite;
+}
+.ic-spinner.sm { display: none; width: 16px; height: 16px; border-width: 2px; border-color: rgb(255 255 255 / 0.35); border-top-color: #fff; }
+.ic-btn.is-loading .ic-spinner.sm { display: inline-block; }
+@keyframes ic-spin { to { transform: rotate(360deg); } }
+
+/* ---------- small screens ---------- */
+@media (max-width: 520px) {
+  .ic-dialog { width: 100vw; max-height: 100dvh; margin: auto 0 0; }
+  .ic-panel { border-radius: 24px 24px 0 0; padding: 18px 16px calc(18px + env(safe-area-inset-bottom)); max-height: 100dvh; }
+  .ic-stage { border-radius: 14px; }
+  .ic-foot .ic-btn-primary { flex: 1 1 100%; order: -1; padding: 14px; }
+  .ic-foot .ic-btn-text { margin-left: auto; }
+  .ic-spacer { display: none; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ic-dialog[open] { animation: none; }
+  .ic-grid { transition: none; }
+}

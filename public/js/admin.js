@@ -1,5 +1,9 @@
 import { PRESETS, THEME_KEYS } from './themes.js';
 import { sfx, EFFECTS } from './sfx.js';
+import { openImageCropper, validateImageFile, CROPPABLE_TYPES } from './image-cropper.js';
+
+// Profile-style photos (round on the site) go through the cropper first.
+const PROFILE_CROP = { aspectRatio: 1, shape: 'round', outputWidth: 512, title: 'Adjust profile photo' };
 
 const TOKEN_KEY = 'bday_admin_token';
 const MAX_UPLOAD = 25 * 1024 * 1024;
@@ -114,7 +118,7 @@ const COLLS = {
       { key: 'name', label: 'From', type: 'text', max: 60, required: true, placeholder: 'Priya' },
       { key: 'relation', label: 'Relation', type: 'text', max: 60, placeholder: 'Best friend · Mom · College gang' },
       { key: 'message', label: 'Message', type: 'textarea', max: 1500, rows: 5, required: true },
-      { key: 'image', label: 'Their photo (optional)', type: 'image' },
+      { key: 'image', label: 'Their photo (optional)', type: 'image', crop: PROFILE_CROP },
       { key: 'color', label: 'Balloon color', type: 'color' },
     ],
     card: (it) => ({ image: it.image, title: it.name, meta: it.relation, text: it.message, mono: it.name, color: it.color }),
@@ -294,6 +298,7 @@ function fillForm(form) {
     const key = holder.dataset.imageField;
     holder.replaceChildren(imageUploader({
       value: s[key] || '',
+      crop: holder.dataset.crop === 'profile' ? PROFILE_CROP : null,
       onChange: (url) => { holder.dataset.value = url; form.classList.add('is-dirty'); },
     }));
     holder.dataset.value = s[key] || '';
@@ -364,11 +369,14 @@ function updateFontSample() {
 
 /* ---------- image uploader ---------- */
 
-function imageUploader({ value, onChange }) {
+// `crop` (optional): image-cropper options. When set, a chosen photo opens the
+// cropper first and only the cropped result is uploaded.
+function imageUploader({ value, onChange, crop = null }) {
   let current = value;
-  const file = el('input', { type: 'file', accept: IMAGE_TYPES.join(','), hidden: true });
-  const drop = el('div', { class: 'uploader-drop', tabindex: '0', role: 'button', 'aria-label': 'Choose a photo' });
+  const file = el('input', { type: 'file', accept: (crop ? CROPPABLE_TYPES : IMAGE_TYPES).join(','), hidden: true });
+  const drop = el('div', { class: `uploader-drop ${crop?.shape === 'round' ? 'round' : ''}`, tabindex: '0', role: 'button', 'aria-label': 'Choose a photo' });
   const removeBtn = el('button', { class: 'btn btn-text btn-sm', type: 'button' }, 'Remove');
+  const adjustBtn = el('button', { class: 'btn btn-ghost btn-sm', type: 'button' }, 'Adjust');
   const urlInput = el('input', { type: 'url', placeholder: 'or paste an https:// image link' });
 
   const paint = () => {
@@ -379,11 +387,36 @@ function imageUploader({ value, onChange }) {
       drop.append(el('div', { class: 'ph', html: `${icon('upload')}<span>Drop a photo<br/>or click</span>` }));
     }
     removeBtn.hidden = !current;
+    // Re-cropping needs readable pixels, so only for photos stored on this server.
+    adjustBtn.hidden = !(crop && /^\/uploads\//.test(current || ''));
   };
   const set = (url) => { current = url; paint(); onChange(url); };
 
+  // Crop on the client, then upload only the cropped file through the normal upload API.
+  const cropAndUpload = async (source) => {
+    try {
+      const url = await openImageCropper(source, {
+        ...crop,
+        onSave: async (cropped) => (await uploadFiles([cropped]))[0].url,
+      });
+      if (url) set(url); // the preview itself confirms the new photo
+    } catch (err) {
+      toast(err.message, 'error');
+    }
+  };
+
   const handle = async (files) => {
     if (!files?.length) return;
+    if (crop) {
+      try {
+        validateImageFile(files[0], crop);
+      } catch (err) {
+        toast(err.message, 'error');
+        return;
+      }
+      await cropAndUpload(files[0]);
+      return;
+    }
     drop.classList.add('busy');
     try {
       const [f] = await uploadFiles([files[0]]);
@@ -394,6 +427,7 @@ function imageUploader({ value, onChange }) {
       drop.classList.remove('busy');
     }
   };
+  adjustBtn.addEventListener('click', () => cropAndUpload(current));
 
   drop.addEventListener('click', () => file.click());
   drop.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); file.click(); } });
@@ -414,8 +448,8 @@ function imageUploader({ value, onChange }) {
   return el('div', { class: 'uploader' },
     drop,
     el('div', { class: 'uploader-side' },
-      el('p', { class: 'tiny muted' }, 'JPG, PNG, WEBP, GIF or AVIF · up to 25 MB'),
-      el('div', { class: 'row' }, el('button', { class: 'btn btn-ghost btn-sm', type: 'button', onclick: () => file.click(), html: `${icon('upload')}<span>Upload</span>` }), removeBtn),
+      el('p', { class: 'tiny muted' }, crop ? 'JPG, PNG or WEBP · up to 25 MB · you choose the crop next' : 'JPG, PNG, WEBP, GIF or AVIF · up to 25 MB'),
+      el('div', { class: 'row' }, el('button', { class: 'btn btn-ghost btn-sm', type: 'button', onclick: () => file.click(), html: `${icon('upload')}<span>Upload</span>` }), crop ? adjustBtn : null, removeBtn),
       el('label', { class: 'field' }, urlInput),
       file,
     ),
@@ -561,7 +595,7 @@ $$('[data-close]', modal).forEach((b) => b.addEventListener('click', () => modal
 function buildField(f, draft) {
   const label = el('span', {}, f.label + (f.required ? ' *' : ''));
   if (f.type === 'image') {
-    return el('div', { class: 'field' }, label, imageUploader({ value: draft[f.key] || '', onChange: (url) => { draft[f.key] = url; } }));
+    return el('div', { class: 'field' }, label, imageUploader({ value: draft[f.key] || '', crop: f.crop, onChange: (url) => { draft[f.key] = url; } }));
   }
   if (f.type === 'color') {
     const code = el('code', {}, draft[f.key]);

@@ -531,6 +531,7 @@ app.use('/api', (_req, res) => res.status(404).json({ error: 'Not found.' }));
 app.use('/uploads', express.static(UPLOAD_DIR, { maxAge: '7d', immutable: true }));
 app.use('/vendor/three', express.static(path.join(ROOT, 'node_modules/three'), { maxAge: '7d' }));
 app.use('/vendor/confetti', express.static(path.join(ROOT, 'node_modules/canvas-confetti/dist'), { maxAge: '7d' }));
+app.use('/vendor/cropper', express.static(path.join(ROOT, 'node_modules/cropperjs/dist'), { maxAge: '7d' }));
 app.get('/admin', (_req, res) => res.sendFile(path.join(ROOT, 'public/admin.html')));
 app.use(express.static(path.join(ROOT, 'public'), { extensions: ['html'] }));
 

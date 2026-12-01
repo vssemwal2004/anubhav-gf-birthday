@@ -240,6 +240,7 @@ h1, h2, h3 { margin: 0; }
   display: grid; place-items: center; text-align: center; cursor: pointer; overflow: hidden; transition: border-color 0.2s, background 0.2s;
 }
 .uploader-drop:hover, .uploader-drop.over { border-color: var(--rose); background: rgb(255 92 138 / 0.08); }
+.uploader-drop.round { border-radius: 50%; }
 .uploader-drop img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 .uploader-drop .ph { display: grid; gap: 6px; justify-items: center; padding: 10px; font-size: 0.78rem; color: var(--muted); }
 .uploader-drop .ph svg { width: 26px; height: 26px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
@@ -404,7 +405,8 @@ input[type='range'] { width: 100%; accent-color: var(--rose); cursor: pointer; }
 .confirm-mark::after { top: 36px; height: 4px; }
 
 /* ---------- toasts ---------- */
-.toasts { position: fixed; right: 20px; bottom: 20px; z-index: 1000; display: grid; gap: 10px; }
+/* Toasts hold no controls, so let clicks pass through to the buttons beneath. */
+.toasts { position: fixed; right: 20px; bottom: 20px; z-index: 1000; display: grid; gap: 10px; pointer-events: none; }
 .toast {
   display: flex; align-items: center; gap: 12px; min-width: 260px; max-width: 380px; padding: 14px 18px; border-radius: 14px;
   background: #1c1828; border: 1px solid var(--line-2); box-shadow: 0 20px 40px -10px rgb(0 0 0 / 0.8); font-size: 0.9rem; animation: toast-in 0.45s var(--ease);
